@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Meatballs Tournament Login</title>
+
+  <!-- ✅ Correct Supabase CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f0f0f0;
+    }
+    .box {
+      width: 320px;
+      margin: 120px auto;
+      background: white;
+      padding: 20px;
+      border-radius: 6px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+    }
+    input, button {
+      width: 100%;
+      padding: 8px;
+      margin-top: 10px;
+      font-size: 16px;
+    }
+    button {
+      background: #222;
+      color: white;
+      cursor: pointer;
+    }
+    .error {
+      color: red;
+      margin-top: 10px;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="box">
+    <h2>Team Login</h2>
+
+    <input id="teamName" placeholder="Team Name">
+    <input id="password" type="password" placeholder="Tournament Password">
+    <button onclick="login()">Enter Tournament</button>
+
+    <div class="error" id="error"></div>
+  </div>
+
+  <script>
+    const supabaseUrl = "https://wbgzkkczypjngzlycleb.supabase.co"
+    const supabaseKey = "sb_publishable_zEPoRQu-Pi-jg6590EO37g_JCoJxkQC"
+
+    const supabaseClient = supabase.createClient(
+      supabaseUrl,
+      supabaseKey
+    )
+
+    const TOURNAMENT_PASSWORD = "MeatballsTournament"
+
+    async function login() {
+      const name = document.getElementById("teamName").value.trim()
+      const pw = document.getElementById("password").value
+      const error = document.getElementById("error")
+      error.textContent = ""
+
+      if (!name) {
+        error.textContent = "Enter a team name"
+        return
+      }
+
+      if (pw !== TOURNAMENT_PASSWORD) {
+        error.textContent = "Incorrect tournament password"
+        return
+      }
+
+      const { data: teams, error: readError } = await supabaseClient
+        .from("teams")
+        .select("*")
+        .eq("name", name)
+        .limit(1)
+
+      if (readError) {
+        error.textContent = readError.message
+        return
+      }
+
+      let team
+
+      if (teams.length === 0) {
+        const { data, error: insertError } = await supabaseClient
+          .from("teams")
+          .insert({ name })
+          .select()
+          .single()
+
+        if (insertError) {
+          error.textContent = insertError.message
+          return
+        }
+
+        team = data
+      } else {
+        team = teams[0]
+      }
+
+      localStorage.setItem("team_id", team.id)
+      localStorage.setItem("team_name", team.name)
+
+      window.location.href = "team-scorecard.html"
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Team Scorecard</title>
+
+  <!-- ✅ Supabase JS (correct) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f0f0f0;
+    }
+
+    .top {
+      text-align: center;
+      margin-top: 15px;
+    }
+
+    .layout {
+      display: flex;
+      justify-content: center;
+      gap: 30px;
+      margin: 20px;
+    }
+
+    table {
+      border-collapse: collapse;
+      background: white;
+      min-width: 520px;
+    }
+
+    th, td {
+      border: 1px solid black;
+      padding: 6px 10px;
+      text-align: center;
+    }
+
+    th {
+      background: #eee;
+    }
+
+    input[type="number"] {
+      width: 55px;
+    }
+
+    select {
+      width: 110px;
+    }
+
+    button {
+      margin: 4px;
+    }
+
+    .sidebar {
+      background: white;
+      padding: 15px;
+      min-width: 200px;
+      border: 1px solid black;
+      height: fit-content;
+    }
+
+    .sidebar h3 {
+      margin-top: 0;
+      text-align: center;
+    }
+
+    .sidebar div {
+      margin: 10px 0;
+      font-size: 16px;
+    }
+  </style>
+</head>
+
+<body>
+
+<div class="top">
+  <h2 id="teamHeader"></h2>
+
+  <button onclick="openStandings()">📊 View Standings</button>
+  <button onclick="logout()">Change Team</button>
+  <br />
+  <button onclick="clearAllScores()">🚨 Clear ALL Test Scores (Admin)</button>
+</div>
+
+<div class="layout">
+
+  <!-- SCORECARD -->
+  <table>
+    <thead>
+      <tr>
+        <th>Hole</th>
+        <th>Par</th>
+        <th>Score</th>
+        <th>Drive Used</th>
+      </tr>
+    </thead>
+    <tbody id="card"></tbody>
+  </table>
+
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+    <h3>Team Stats</h3>
+    <div><strong>Total:</strong> <span id="totalScore">—</span></div>
+    <div><strong>+ / −:</strong> <span id="plusMinus">—</span></div>
+    <div><strong>Standing:</strong> <span id="ranking">—</span></div>
+  </div>
+
+</div>
+
+<script>
+  const supabaseClient = supabase.createClient(
+    "https://wbgzkkczypjngzlycleb.supabase.co",
+    "sb_publishable_zEPoRQu-Pi-jg6590EO37g_JCoJxkQC"
+  );
+
+  const TEAM_ID = localStorage.getItem("team_id");
+  const TEAM_NAME = localStorage.getItem("team_name");
+
+  if (!TEAM_ID) {
+    window.location.href = "login.html";
+  }
+
+  document.getElementById("teamHeader").textContent = `Team: ${TEAM_NAME}`;
+
+  function logout() {
+    localStorage.clear();
+    window.location.href = "login.html";
+  }
+
+  function openStandings() {
+    window.open("standings.html", "_blank");
+  }
+
+  // ✅ Count drives for enforcement
+  function countDrives(scores, holes) {
+    const counts = {
+      front: { P1: 0, P2: 0, BEST: 0 },
+      back:  { P1: 0, P2: 0, BEST: 0 }
+    };
+
+    scores.forEach(s => {
+      if (!s.drive_type) return;
+      const hole = holes.find(h => h.id === s.hole_id);
+      if (!hole) return;
+      const side = hole.hole_number <= 9 ? "front" : "back";
+      counts[side][s.drive_type]++;
+    });
+
+    return counts;
+  }
+
+  async function loadScorecard() {
+    const { data: holes } = await supabaseClient
+      .from("holes")
+      .select("*")
+      .order("hole_number");
+
+    const { data: scores } = await supabaseClient
+      .from("scores")
+      .select("*")
+      .eq("team_id", TEAM_ID);
+
+    const scoreMap = {};
+    scores.forEach(s => scoreMap[s.hole_id] = s);
+
+    const driveCounts = countDrives(scores, holes);
+
+    const tbody = document.getElementById("card");
+    tbody.innerHTML = "";
+
+    holes.forEach(h => {
+      const s = scoreMap[h.id] || {};
+      const side = h.hole_number <= 9 ? "front" : "back";
+      const limits = driveCounts[side];
+
+      tbody.innerHTML += `
+        <tr>
+          <td>${h.hole_number}</td>
+          <td>${h.par}</td>
+          <td>
+            <input type="number"
+              value="${s.strokes ?? ""}"
+              onchange="saveScore('${h.id}', this.value)">
+          </td>
+          <td>
+            <select onchange="saveDriveType('${h.id}', this.value)">
+              <option value="">--</option>
+
+              <option value="P1"
+                ${(limits.P1 >= 3 && s.drive_type !== "P1") ? "disabled" : ""}
+                ${s.drive_type === "P1" ? "selected" : ""}>
+                P1 (${limits.P1}/3)
+              </option>
+
+              <option value="P2"
+                ${(limits.P2 >= 3 && s.drive_type !== "P2") ? "disabled" : ""}
+                ${s.drive_type === "P2" ? "selected" : ""}>
+                P2 (${limits.P2}/3)
+              </option>
+
+              <option value="BEST"
+                ${(limits.BEST >= 3 && s.drive_type !== "BEST") ? "disabled" : ""}
+                ${s.drive_type === "BEST" ? "selected" : ""}>
+                Best (${limits.BEST}/3)
+              </option>
+            </select>
+          </td>
+        </tr>
+      `;
+    });
+
+    updateSidebar();
+  }
+
+  async function updateSidebar() {
+    const { data: teams }  = await supabaseClient.from("teams").select("*");
+    const { data: scores } = await supabaseClient.from("scores").select("*");
+    const { data: holes }  = await supabaseClient.from("holes").select("*");
+
+    const parMap = {};
+    holes.forEach(h => parMap[h.id] = h.par);
+
+    const rows = teams.map(t => {
+      const ts = scores.filter(s => s.team_id === t.id && s.strokes !== null);
+      const total = ts.reduce((a,b)=>a+b.strokes,0);
+      const par   = ts.reduce((a,b)=>a+(parMap[b.hole_id]||0),0);
+      return { id:t.id, total, pm: total-par };
+    });
+
+    rows.sort((a,b)=>a.pm-b.pm);
+    const rank = rows.findIndex(r => r.id === TEAM_ID) + 1;
+    const mine = rows.find(r => r.id === TEAM_ID);
+
+    document.getElementById("totalScore").textContent =
+      mine ? mine.total : "—";
+
+    document.getElementById("plusMinus").textContent =
+      mine ? (mine.pm > 0 ? `+${mine.pm}` : mine.pm === 0 ? "E" : mine.pm) : "—";
+
+    document.getElementById("ranking").textContent =
+      mine ? `${rank} of ${rows.length}` : "—";
+  }
+
+  async function saveScore(holeId, strokes) {
+    if (strokes === "") {
+      await supabaseClient.from("scores")
+        .delete()
+        .eq("team_id", TEAM_ID)
+        .eq("hole_id", holeId);
+      loadScorecard();
+      return;
+    }
+
+    await supabaseClient.from("scores").upsert(
+      { team_id: TEAM_ID, hole_id: holeId, strokes: Number(strokes) },
+      { onConflict: "team_id,hole_id" }
+    );
+
+    loadScorecard();
+  }
+
+  async function saveDriveType(holeId, type) {
+    await supabaseClient.from("scores").upsert(
+      { team_id: TEAM_ID, hole_id: holeId, drive_type: type || null },
+      { onConflict: "team_id,hole_id" }
+    );
+    loadScorecard();
+  }
+
+  async function clearAllScores() {
+    const pw = prompt("ADMIN PASSWORD REQUIRED");
+    if (pw !== "ADMIN123") return;
+
+    const ok = confirm("Delete ALL scores for ALL teams?");
+    if (!ok) return;
+
+    await supabaseClient
+      .from("scores")
+      .delete()
+      .not("team_id", "is", null);
+
+    loadScorecard();
+  }
+
+  loadScorecard();
+</script>
+
+</body>
+</html>

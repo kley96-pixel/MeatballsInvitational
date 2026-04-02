@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Meatballs Invitational Standings</title>
+
+  <!-- ✅ Correct Supabase CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f0f0f0;
+    }
+
+    h2 {
+      text-align: center;
+    }
+
+    table {
+      border-collapse: collapse;
+      margin: 20px auto;
+      background: white;
+      min-width: 550px;
+    }
+
+    th, td {
+      border: 1px solid black;
+      padding: 8px 12px;
+      text-align: center;
+    }
+
+    th {
+      background: #eee;
+    }
+
+    tr:nth-child(1) {
+      background: #d4edda;
+      font-weight: bold;
+    }
+  </style>
+</head>
+
+<body>
+
+  <h2>Meatballs Invitational Standings</h2>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Rank</th>
+        <th>Team</th>
+        <th>+ / -</th>
+        <th>Total</th>
+        <th>Through</th>
+      </tr>
+    </thead>
+    <tbody id="standings"></tbody>
+  </table>
+
+  <script>
+    const supabaseClient = supabase.createClient(
+      "https://wbgzkkczypjngzlycleb.supabase.co",
+      "sb_publishable_zEPoRQu-Pi-jg6590EO37g_JCoJxkQC"
+    )
+
+    async function loadStandings() {
+
+      const { data: teams } = await supabaseClient
+        .from("teams")
+        .select("*")
+
+      const { data: scores } = await supabaseClient
+        .from("scores")
+        .select("*")
+
+      const { data: holes } = await supabaseClient
+        .from("holes")
+        .select("*")
+
+      // Map hole_id → par
+      const parMap = {}
+      holes.forEach(h => parMap[h.id] = h.par)
+
+      const rows = []
+
+      teams.forEach(team => {
+        const teamScores = scores.filter(
+          s => s.team_id === team.id && s.strokes !== null
+        )
+
+        let totalStrokes = 0
+        let totalPar = 0
+
+        teamScores.forEach(s => {
+          totalStrokes += s.strokes
+          totalPar += parMap[s.hole_id] || 0
+        })
+
+        rows.push({
+          team: team.name,
+          plusMinus: totalStrokes - totalPar,
+          totalStrokes,
+          through: teamScores.length
+        })
+      })
+
+      // ✅ Sort by +/- first, then holes played, then total strokes
+      rows.sort((a, b) => {
+        if (a.plusMinus !== b.plusMinus) return a.plusMinus - b.plusMinus
+        if (a.through !== b.through) return b.through - a.through
+        return a.totalStrokes - b.totalStrokes
+      })
+
+      const tbody = document.getElementById("standings")
+      tbody.innerHTML = ""
+
+      rows.forEach((row, index) => {
+        const pm =
+          row.plusMinus > 0 ? `+${row.plusMinus}` :
+          row.plusMinus === 0 ? "E" :
+          row.plusMinus
+
+        tbody.innerHTML += `
+          <tr>
+            <td>${index + 1}</td>
+            <td>${row.team}</td>
+            <td>${pm}</td>
+            <td>${row.totalStrokes}</td>
+            <td>${row.through}</td>
+          </tr>
+        `
+      })
+    }
+
+    // ✅ Initial load
+    loadStandings()
+
+    // ✅ Auto‑refresh every 1 seconds (stable)
+    setInterval(loadStandings, 10000)
+    
+  </script>
+
+</body>
+</html>
